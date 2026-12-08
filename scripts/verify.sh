@@ -47,6 +47,6 @@ assert 'run: ./scripts/verify.sh' in ci
 release=Path('.github/workflows/release.yml').read_text(encoding='utf-8')
 assert 'Deployments should pin the digest rather than the tag.' not in release
 assert 'stable version tag' in release
-assert 'docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8' in release
+assert 'docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1' in release
 assert 'platforms: linux/amd64,linux/arm64' in release
 PY
