@@ -1,6 +1,34 @@
 # Changelog
 
+## [0.3.0]
+
+- Defer maintenance under local I/O or memory pressure; expose admission decisions.
+- Accept an optional fresh, sanitized cloud-throttling cache without per-tick API requests.
+- Separate refresh and embedding with a quiet period and bounded per-kind backoff after partial/failed work.
+- Stop scheduled embedding between collections when storage pressure appears.
+
+
 All notable changes to QMD MCP are documented here. Versions follow Semantic Versioning.
+
+## [0.2.2] - 2026-10-02
+
+- Fixes the SDK/store adapter so scheduled `resumeIncomplete` is forwarded end-to-end into `generateEmbeddings`; v0.2.1 set the option in the scheduler but dropped it in `store.embed`.
+- Adds an executable adapter-boundary regression proving both the shared cancellation signal and resumable-checkpoint option reach the embedding implementation together.
+- Keeps the v0.2.1 checkpoint, collection-rotation, cancellation-classification and vector-search isolation behavior otherwise unchanged.
+
+Security: no disclosed vulnerability was fixed in this release.
+
+## [0.2.1] - 2026-10-02
+
+- Makes automatic embedding progress resumable across cooperative deadlines by retaining completed chunk checkpoints and skipping those exact model/fingerprint chunks on later scheduled runs.
+- Rotates the first eligible collection across admitted scheduled runs so a permanently backlogged earlier collection cannot starve later eligible collections.
+- Excludes incomplete checkpoint groups from vector-search results while preserving candidate capacity for complete documents.
+- Treats scheduler deadline cancellation as recoverable deadline debt instead of reporting synthetic no-vector/model failures; genuine embedding failures retain their existing handling.
+- Keeps the existing scheduler interval, runtime budget, resource bounds, collection policy, one-writer model and read-only source-mount expectations unchanged.
+
+The collection-rotation cursor is process-local and resets to configured order after process restart. Manual embedding retains atomic cleanup of interrupted incomplete documents.
+
+Security: no disclosed vulnerability was fixed in this release.
 
 ## [0.2.0] - 2026-10-01
 
