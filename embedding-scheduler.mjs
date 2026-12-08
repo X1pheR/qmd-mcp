@@ -1,3 +1,4 @@
+import { StorageDeferredError } from "./storage-admission.mjs";
 import { performance } from "node:perf_hooks";
 import { collectionEmbeddingEnabled, embeddingEnabledCollectionNames } from "./embedding-policy.mjs";
 
@@ -10,10 +11,11 @@ export function createEmbeddingScheduler({
   intervalMinutes, initialDelaySeconds, maxDurationMs, maxDocsPerBatch, maxBatchMb,
   maintenance, getConfig, pending, activeQueries, embed,
   clock = systemClock, sanitizeError, warn = message => console.error(message),
-  parallelism = null,
+  parallelism = null, storage = null,
 }) {
   let initialTimer = null, intervalTimer = null, next = null, last = null;
   let started = false, stopped = false, runController = null, activeDeadlineTimer = null;
+  let lastFirstCollection = null;
   const timestamp = () => new Date(clock.now()).toISOString();
   const health = () => ({
     enabled: intervalMinutes > 0, intervalMinutes, initialDelaySeconds, last, next,
@@ -36,7 +38,8 @@ export function createEmbeddingScheduler({
     const result = { embeddings: [], collectionErrors: [], needsEmbedding: null, chunksEmbedded: 0, completedCollections: 0 };
     const stopReason = () => stopped || maintenanceSignal.aborted ? "shutdown"
       : controller.signal.aborted || clock.monotonic() >= deadline ? "deadline"
-      : activeQueries() > 0 ? "querying" : null;
+      : activeQueries() > 0 ? "querying"
+      : storage && !storage.check("scheduled_embed", { running: true }).allowed ? "storage_pressure" : null;
     try {
       for (const [index, collection] of selected.entries()) {
         const reason = stopReason();
@@ -47,7 +50,7 @@ export function createEmbeddingScheduler({
         try {
           let observedChunks = 0;
           const value = await embed({
-            collection, force: false, chunkStrategy: "auto",
+            collection, force: false, chunkStrategy: "auto", resumeIncomplete: true,
             maxDocsPerBatch, maxBatchBytes: maxBatchMb * 1024 * 1024, signal,
             onProgress(progress) {
               observedChunks = Math.max(observedChunks, progress.chunksEmbedded || 0);
@@ -88,11 +91,17 @@ export function createEmbeddingScheduler({
         last = { attemptedAt, state: "skipped_busy", jobId: maintenance.activeJobId }; return null;
       }
       if (activeQueries() > 0) { last = { attemptedAt, state: "skipped_querying" }; return null; }
-      const selected = embeddingEnabledCollectionNames(getConfig()).filter(name => pending([name]) > 0);
+      let selected = embeddingEnabledCollectionNames(getConfig()).filter(name => pending([name]) > 0);
       if (selected.length === 0) { last = { attemptedAt, state: "no_pending_work" }; return null; }
+      const previousIndex = lastFirstCollection === null ? -1 : selected.indexOf(lastFirstCollection);
+      if (previousIndex >= 0 && selected.length > 1) {
+        const start = (previousIndex + 1) % selected.length;
+        selected = [...selected.slice(start), ...selected.slice(0, start)];
+      }
       // No await between admission and the shared synchronous maintenance claim.
       const job = maintenance.startJob("scheduled_embed", { collections: selected, trigger: "timer", force: false },
         (setProgress, signal) => sweep(selected, setProgress, signal), classify);
+      lastFirstCollection = selected[0];
       last = { attemptedAt, state: "started", jobId: job.id };
       void maintenance.waitForIdle().then(() => {
         const finished = maintenance.jobs.get(job.id);
@@ -103,6 +112,9 @@ export function createEmbeddingScheduler({
       });
       return job;
     } catch (error) {
+      if (error instanceof StorageDeferredError) {
+        last = { attemptedAt, state: "deferred_storage", ...error.decision }; return null;
+      }
       last = { attemptedAt, state: "failed_to_start", error: sanitizeError(error) };
       warn("QMD scheduled embedding failed to start; inspect scheduler health.");
       return null;
