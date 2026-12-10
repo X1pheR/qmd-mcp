@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1]
+
+- Expose successful scheduled refresh freshness and actual embedding progress in the content-free HTTP health response.
+- Distinguish pending debt, partial progress, terminal job outcomes and unobserved state within the current process generation.
+- Include previously merged dependency and release workflow maintenance from main.
+
 ## [0.3.0]
 
 - Defer maintenance under local I/O or memory pressure; expose admission decisions.
