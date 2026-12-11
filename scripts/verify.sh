@@ -7,6 +7,7 @@ cleanup(){ docker rm -f qmd-mcp-ci qmd-mcp-scheduler-ci qmd-mcp-embedding-ci >/d
 trap cleanup EXIT
 cleanup
 docker build --build-arg VERSION=ci --build-arg REVISION="$revision" -t qmd-mcp:ci .
+docker run --rm --entrypoint npm qmd-mcp:ci audit --omit=dev --audit-level=moderate --fetch-retries=1 --fetch-timeout=20000
 test "$(docker image inspect qmd-mcp:ci --format '{{.Config.User}}')" = "node"
 test "$(docker image inspect qmd-mcp:ci --format '{{index .Config.Labels "org.opencontainers.image.title"}}')" = "QMD MCP"
 test "$(docker image inspect qmd-mcp:ci --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$revision"

@@ -1,6 +1,6 @@
 {
   "name": "qmd-mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Unified QMD read and bounded administration MCP server",
   "private": true,
   "type": "module",
@@ -19,6 +19,10 @@
   },
   "overrides": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "zod": "4.6.7"
+    "node-llama-cpp": "3.22.3",
+    "simple-git": "4.0.2",
+    "tar": "8.0.2",
+    "zod": "$zod",
+    "@hono/node-server": "2.1.6"
   }
 }

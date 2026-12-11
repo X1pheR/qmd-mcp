@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createEmbeddingScheduler } from "./embedding-scheduler.mjs";
 import { readBoundedInteger } from "./runtime-config.mjs";
 import { createMaintenanceJobs, publicJob } from "./maintenance-jobs.mjs";
+import { createFunctionalFreshness } from "./functional-freshness.mjs";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createMcpServer as createReadMcpServer, invalidateSourcePathCache } from "./node_modules/@tobilu/qmd/dist/mcp/server.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
@@ -146,8 +147,12 @@ const storageAdmission = createStorageAdmission({
   throttlePath: process.env.QMD_STORAGE_THROTTLE_FILE || null,
   throttleMaxAgeMs: readBoundedInteger("QMD_STORAGE_THROTTLE_MAX_AGE_MS", 600000, 60000, 3600000),
 });
+const functionalFreshness = createFunctionalFreshness();
 const maintenance = createMaintenanceJobs({ maxRetainedJobs, now, markActivity, sanitizeError,
-  admit: storageAdmission.admit, finished: storageAdmission.finished });
+  admit: storageAdmission.admit, finished(job) {
+    try { storageAdmission.finished(job); }
+    finally { functionalFreshness.finished(job); }
+  } });
 const { jobs, startJob } = maintenance;
 let activeQueries = 0;
 let lastActivityAt = null;
@@ -470,6 +475,7 @@ const httpServer = createServer(async (nodeRequest, nodeResponse) => {
         nextScheduledRefreshAt,
         scheduledEmbedding: embeddingSchedule.health(),
         storageAdmission: storageAdmission.health(),
+        functionalFreshness: functionalFreshness.health({pending: status.needsEmbedding}),
         scheduledRefreshEnabled: refreshIntervalMinutes > 0,
         refreshIntervalMinutes,
       }));
