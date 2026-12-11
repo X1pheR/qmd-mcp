@@ -18,6 +18,11 @@
     "fast-check": "4.10.2"
   },
   "overrides": {
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "node-llama-cpp": "3.22.3",
+    "simple-git": "4.0.2",
+    "tar": "8.0.2",
+    "zod": "$zod",
+    "@hono/node-server": "2.1.6"
   }
 }

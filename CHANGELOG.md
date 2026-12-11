@@ -2,6 +2,8 @@
 
 ## [0.3.1]
 
+- Pin patched transitive dependencies for the retained QMD 2.5.3 adapter, including node-llama-cpp, simple-git, tar, Zod and Hono node-server.
+
 - Expose successful scheduled refresh freshness and actual embedding progress in the content-free HTTP health response.
 - Distinguish pending debt, partial progress, terminal job outcomes and unobserved state within the current process generation.
 - Include previously merged dependency and release workflow maintenance from main.
