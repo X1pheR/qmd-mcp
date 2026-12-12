@@ -41,3 +41,28 @@ test("unknown pending telemetry and unobserved refresh are explicit, not success
   assert.equal(h.embedding.noProgressSeconds,null);
   assert.equal(h.generationStartedAt,stamp(1000));
 });
+
+test("refresh attempts retain bounded deferral causes after a successful refresh, without claiming progress", () => {
+  const monitor = createFunctionalFreshness({startedAt:1000});
+  monitor.attemptedRefresh({attemptedAt:stamp(2000),state:"deferred_storage",reason:"storage_throttled",error:"private"});
+  monitor.attemptedRefresh({attemptedAt:stamp(3000),state:"skipped_busy",jobId:"private"});
+  monitor.attemptedRefresh({attemptedAt:stamp(4000),state:"deferred_storage",reason:"unexpected private details"});
+  monitor.attemptedRefresh({attemptedAt:stamp(5000),state:"started",jobId:"private"});
+  const before = monitor.health({now:6000,pending:4}).refresh;
+  assert.equal(before.lastSuccessAt,null);
+  monitor.finished({type:"scheduled_refresh",state:"succeeded",finishedAt:stamp(5500)});
+  // An older asynchronous completion must not overwrite the latest observation.
+  monitor.attemptedRefresh({attemptedAt:stamp(2500),state:"skipped_querying"});
+  monitor.attemptedRefresh({attemptedAt:stamp(100),state:"failed_to_start"});
+  monitor.attemptedRefresh({attemptedAt:stamp(6000),state:"unknown private state"});
+  const r = monitor.health({now:6500,pending:4}).refresh;
+  assert.equal(r.lastSuccessAt,stamp(5500));
+  assert.deepEqual(r.scheduler.attemptCounts,{started:1,skipped_busy:1,skipped_querying:1,deferred_storage:2,failed_to_start:0});
+  assert.equal(r.scheduler.storageDeferralCounts.storage_throttled,1);
+  assert.equal(r.scheduler.storageDeferralCounts.other,1);
+  assert.deepEqual(r.scheduler.lastAttempt,{attemptedAt:stamp(5000),state:"started",reason:null});
+  assert.deepEqual(r.scheduler.lastNotStarted,{attemptedAt:stamp(4000),state:"deferred_storage",reason:"other"});
+  assert.ok(!JSON.stringify(r.scheduler).includes("private"));
+  r.scheduler.attemptCounts.started = 99;
+  assert.equal(monitor.health({now:6500,pending:4}).refresh.scheduler.attemptCounts.started,1);
+});
