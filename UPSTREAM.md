@@ -49,7 +49,7 @@ Generic fixes that belong in QMD itself should be proposed upstream when practic
 
 ## Machine-readable maintained patch register
 
-This register describes the current downstream source locked to @tobilu/qmd 2.5.3, not an unaccepted 2.8.3 source upgrade. The mapped local commits are in current main; official upstream issue/PR states were checked on 2026-11-11. The separate product-owned verification and exact official artifact adoption gates still apply.
+This register describes the current downstream source locked to @tobilu/qmd 2.5.3, not an unaccepted 2.8.3 source upgrade. The mapped local commits are in current main; official upstream issue/PR states were checked on 2026-12-12. The separate product-owned verification and exact official artifact adoption gates still apply.
 
 <!-- SDLC-UPSTREAM-REGISTER:1 -->
 ```json
@@ -66,11 +66,11 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
         "45efce0",
         "0e9f4d7"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "issue": "https://github.com/tobi/qmd/issues/1066",
       "pr": "https://github.com/tobi/qmd/pull/1067",
       "pr_state": "draft",
-      "pr_head_sha": "f803ecbcad72115dd5ef390137438dc2d514fb96"
+      "pr_head_sha": "c6244b7d86443c169da9d32416a34333c64d5383"
     },
     {
       "id": "QM-P03",
@@ -79,10 +79,11 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
       "local_commits": [
         "ad5a596"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "issue": "https://github.com/tobi/qmd/issues/959",
       "pr": "https://github.com/tobi/qmd/pull/1055",
-      "pr_state": "draft"
+      "pr_state": "draft",
+      "pr_head_sha": "84c0f038b67665ec2d306fc990bf94bf2d934bbb"
     },
     {
       "id": "QM-P04",
@@ -92,11 +93,11 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
         "45efce0",
         "5770753"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "issue": "https://github.com/tobi/qmd/issues/1068",
       "pr": "https://github.com/tobi/qmd/pull/1069",
       "pr_state": "draft",
-      "pr_head_sha": "8c0d4de14e4e1cc166bcdd25205fb0f5b720d552"
+      "pr_head_sha": "93d36b1a6d99a271f0c0a3606852cd4f53493c72"
     },
     {
       "id": "QM-P05",
@@ -107,11 +108,11 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
         "d31e67e",
         "d5272ef"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "issue": "https://github.com/tobi/qmd/issues/1064",
       "pr": "https://github.com/tobi/qmd/pull/1065",
       "pr_state": "draft",
-      "pr_head_sha": "ca92b902b750a89604750fa749fd8df238782526"
+      "pr_head_sha": "f1aa98e795dbea82c78e06bbf1dc7ad215fa404c"
     },
     {
       "id": "QM-P06",
@@ -122,11 +123,11 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
         "84f7c0c",
         "12e93c5"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "issue": "https://github.com/tobi/qmd/issues/1070",
       "pr": "https://github.com/tobi/qmd/pull/1071",
       "pr_state": "draft",
-      "pr_head_sha": "2b72a730c8d53849533332ff0a7d469c5820096e"
+      "pr_head_sha": "a214cd0cb43c535861a9b9cbfdf14ad907a86344"
     },
     {
       "id": "QM-P08",
@@ -136,7 +137,7 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
         "23f6d84",
         "b81ed59"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "temporary": true,
       "depends_on": [
         "QM-P02",
@@ -157,10 +158,11 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
       "local_commits": [
         "45efce0"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "issue": "https://github.com/tobi/qmd/issues/1056",
       "pr": "https://github.com/tobi/qmd/pull/1057",
-      "pr_state": "draft"
+      "pr_state": "draft",
+      "pr_head_sha": "ee2891cf5e0d29d412a8abecfe2f393384e0c048"
     },
     {
       "id": "QM-P10",
@@ -169,10 +171,11 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
       "local_commits": [
         "45efce0"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "issue": "https://github.com/tobi/qmd/issues/1058",
       "pr": "https://github.com/tobi/qmd/pull/1059",
-      "pr_state": "draft"
+      "pr_state": "draft",
+      "pr_head_sha": "896c2bf19b0998f2c4ef1e7a060aab4da9958f56"
     },
     {
       "id": "QM-P12",
@@ -183,12 +186,16 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
         "d31e67e",
         "d5272ef"
       ],
-      "checked_on": "2026-11-11",
+      "checked_on": "2026-12-12",
       "issue": "https://github.com/tobi/qmd/issues/1061",
       "pr": "https://github.com/tobi/qmd/pull/1063",
       "pr_state": "draft",
-      "pr_head_sha": "ee367f6eae346d5db784d3d44658e3e96af82435"
+      "pr_head_sha": "a492f0c3ae360d447c21b858f0bf664652794963"
     }
   ]
 }
 ```
+
+### 2026-12-12 retained-source revalidation
+
+All eight linked upstream issues remain open; their linked PRs are open drafts on upstream main with the exact heads above. All registered local commits are ancestors of the accepted v0.3.2 source; the package remains locked to 2.5.3. This is lifecycle and retained-source revalidation, not acceptance of current upstream PR code or a newer engine release. The separate QMD upgrade and upstream convergence work remains open; do not merge the earlier mixed register/2.8.3 candidate. Wrapper-only 0.3.2 attempt diagnostics do not modify an upstream package patch or dependency graph. Retain the temporary distribution while the current upstream patch dependencies are unresolved.
