@@ -44,6 +44,7 @@ const publicJobOutputSchema = z.object({
 
 const healthOutputSchema = {
   storageAdmission: z.unknown(),
+  functionalFreshness: z.unknown(),
   status: z.unknown(),
   indexHealth: z.unknown(),
   state: z.enum(["maintenance", "querying", "idle"]),
@@ -241,18 +242,24 @@ async function startScheduledRefresh() {
 
 async function scheduledRefreshTick() {
   const attemptedAt = now();
+  let attempt;
   try {
     if (maintenance.activeJobId) {
-      lastScheduledRefresh = { attemptedAt, state: "skipped_busy", jobId: maintenance.activeJobId };
+      attempt = { attemptedAt, state: "skipped_busy", jobId: maintenance.activeJobId };
       return;
     }
-    if (activeQueries > 0) { lastScheduledRefresh = { attemptedAt, state: "skipped_querying" }; return; }
+    if (activeQueries > 0) { attempt = { attemptedAt, state: "skipped_querying" }; return; }
     const job = await startScheduledRefresh();
-    lastScheduledRefresh = { attemptedAt, state: "started", jobId: job.id };
+    attempt = { attemptedAt, state: "started", jobId: job.id };
   } catch (error) {
-    lastScheduledRefresh = error instanceof StorageDeferredError
+    attempt = error instanceof StorageDeferredError
       ? { attemptedAt, state: "deferred_storage", ...error.decision }
       : { attemptedAt, state: "failed_to_start", error: sanitizeError(error) };
+  } finally {
+    if (attempt) {
+      functionalFreshness.attemptedRefresh(attempt);
+      if (!lastScheduledRefresh || attemptedAt >= lastScheduledRefresh.attemptedAt) lastScheduledRefresh = attempt;
+    }
   }
 }
 
@@ -295,6 +302,7 @@ async function createMcpServer() {
       const payload = {
         status,
         storageAdmission: storageAdmission.health(),
+        functionalFreshness: functionalFreshness.health({pending: status.needsEmbedding}),
         indexHealth,
         state: runtimeState(),
         activeQueries,

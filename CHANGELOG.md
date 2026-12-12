@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.2]
+
+- Retain bounded scheduled refresh attempt and storage-deferral counters, including the latest skipped/deferred attempt after subsequent recovery.
+- Expose content-free functional freshness on both HTTP and admin MCP health. Scheduling, admission, embedding limits and dependencies remain unchanged.
+
 ## [0.3.1]
 
 - Pin patched transitive dependencies for the retained QMD 2.5.3 adapter, including node-llama-cpp, simple-git, tar, Zod and Hono node-server.
