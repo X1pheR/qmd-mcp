@@ -109,6 +109,14 @@ payload = health["result"]["structuredContent"]
 assert payload["status"]["needsEmbedding"] == 1, payload
 assert payload["indexHealth"]["needsEmbedding"] == 1, payload
 assert payload["scheduledRefresh"]["embeddingAutomatic"] is False, payload
+with urllib.request.urlopen(base + "/health", timeout=5) as response:
+    freshness = json.load(response)["functionalFreshness"]
+assert freshness["refresh"]["lastSuccessAt"] == scheduled["finishedAt"], freshness
+assert 0 <= freshness["refresh"]["ageSeconds"] < 60, freshness
+assert freshness["embedding"]["pending"] == 1, freshness
+assert freshness["embedding"]["lastProgressAt"] is None, freshness
+assert freshness["embedding"]["noProgressSeconds"] >= 0, freshness
+
 assert payload["scheduledEmbedding"]["enabled"] is False, payload
 assert payload["scheduledEmbedding"]["last"] is None, payload
 assert payload["scheduledEmbedding"]["next"] is None, payload

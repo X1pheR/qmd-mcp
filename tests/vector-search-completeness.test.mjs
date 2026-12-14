@@ -2,50 +2,52 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { loadSqliteVec, openDatabase } from "../node_modules/@tobilu/qmd/dist/db.js";
+import { createPartitionedVecTable, createVectorMetadataTables, VEC_ROWS_TABLE, VEC_TABLE, vecInteger } from "../node_modules/@tobilu/qmd/dist/vec-layout.js";
 
 const storeSource = readFileSync(new URL("../node_modules/@tobilu/qmd/dist/store.js", import.meta.url), "utf8");
-function between(source, start, end) {
-  const a = source.indexOf(start), b = source.indexOf(end, a);
-  assert.ok(a >= 0 && b > a, "Pinned executable fixture anchors must exist");
-  return source.slice(a, b);
-}
-const searchSource = between(
-  storeSource,
-  "export async function searchVec(",
-  "// =============================================================================\n// Embeddings"
-).replace("export async", "async");
 
-test("AE-30: vector search excludes incomplete checkpoint groups without reducing complete candidate capacity", async () => {
-  let candidateK = null;
-  const partial = { hash_seq: "partial_0", hash: "partial", filepath: "qmd://docs/partial.md", display_path: "docs/partial.md", title: "partial", body: "partial", pos: 0 };
-  const completeA = { hash_seq: "complete-a_0", hash: "complete-a", filepath: "qmd://docs/a.md", display_path: "docs/a.md", title: "a", body: "a", pos: 0 };
-  const completeB = { hash_seq: "complete-b_0", hash: "complete-b", filepath: "qmd://docs/b.md", display_path: "docs/b.md", title: "b", body: "b", pos: 0 };
-  const db = {
-    prepare(sql) {
-      if (sql.includes("sqlite_master")) return { get: () => ({ name: "vectors_vec" }) };
-      if (sql.includes("SUM(chunk_count)")) return { get: () => ({ count: 2 }) };
-      if (sql.includes("FROM vectors_vec")) return { all: (_embedding, k) => {
-        candidateK = k;
-        return [
-          { hash_seq: partial.hash_seq, distance: 0.01 },
-          { hash_seq: completeA.hash_seq, distance: 0.02 },
-          { hash_seq: completeB.hash_seq, distance: 0.03 },
-        ];
-      } };
-      if (sql.includes("FROM content_vectors cv")) return { all: () =>
-        sql.includes("HAVING COUNT(*) = MAX(total_chunks)") ? [completeA, completeB] : [partial, completeA, completeB]
-      };
-      throw new Error("unexpected SQL");
-    },
-  };
-  const searchVec = vm.runInNewContext(searchSource + "; searchVec", {
-    Float32Array,
-    getEmbedding: async () => [1],
-    withLazyContentVectorMigration: (_db, fn) => fn(),
-    getDocid: hash => hash,
-    getContextForFile: () => null,
+test("AE-30: native sqlite-vec preserves top-k capacity while excluding incomplete checkpoints", () => {
+  const start = storeSource.indexOf("function knnVecScanner(");
+  const end = storeSource.indexOf("function metadataEligibleRowsSql(", start);
+  assert.ok(start >= 0 && end > start);
+  const scan = vm.runInNewContext(storeSource.slice(start, end) + "; knnVecScanner", {
+    VEC_TABLE, VEC_ROWS_TABLE, vecInteger,
   });
-  const result = await searchVec(db, "query", "model", 2, undefined, undefined, [1]);
-  assert.equal(candidateK, 8);
-  assert.equal(result.map(row => row.hash).join(","), "complete-a,complete-b");
+  const db = openDatabase(":memory:");
+  try {
+    loadSqliteVec(db);
+    createVectorMetadataTables(db);
+    createPartitionedVecTable(db, 2);
+    db.exec("CREATE TABLE content_vectors(hash TEXT, seq INTEGER, total_chunks INTEGER, model TEXT, embed_fingerprint TEXT, PRIMARY KEY(hash,seq))");
+    const content = db.prepare("INSERT INTO content_vectors VALUES (?, ?, ?, 'model', 'fingerprint')");
+    const row = db.prepare(`INSERT INTO ${VEC_ROWS_TABLE} VALUES (?, ?, ?, ?)`);
+    const vector = db.prepare(`INSERT INTO ${VEC_TABLE}(rowid, collection_id, embedding) VALUES (?, ?, ?)`);
+    db.transaction(() => {
+      for (let seq = 0; seq < 4100; seq++) {
+        content.run("partial", seq, 4101);
+        row.run(seq + 1, "partial", seq, 1);
+        vector.run(vecInteger(seq + 1), vecInteger(1), new Float32Array([1, 0]));
+      }
+      for (const [id, collection, coordinates] of [[4101, 1, [0.8, 0.6]], [4102, 1, [0.6, 0.8]], [4103, 2, [1, 0]]]) {
+        const hash = `complete-${id}`;
+        content.run(hash, 0, 1);
+        row.run(id, hash, 0, collection);
+        vector.run(vecInteger(id), vecInteger(collection), new Float32Array(coordinates));
+      }
+    })();
+    const search = scan(db, true, undefined);
+    const query = new Float32Array([1, 0]);
+    assert.deepEqual(Array.from(search(query, 2, { collectionId: 1 }), hit => Number(hit.rowid)), [4101, 4102]);
+    assert.deepEqual(Array.from(search(query, 2, { collectionId: 2 }), hit => Number(hit.rowid)), [4103]);
+
+    content.run("partial", 4100, 4101);
+    row.run(4104, "partial", 4100, 1);
+    vector.run(vecInteger(4104), vecInteger(1), query);
+    const completed = search(query, 1, { collectionId: 1 });
+    assert.equal(completed.length, 1);
+    assert.equal(db.prepare(`SELECT hash FROM ${VEC_ROWS_TABLE} WHERE id = ?`).get(completed[0].rowid).hash, "partial");
+  } finally {
+    db.close();
+  }
 });

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createEmbeddingScheduler } from "./embedding-scheduler.mjs";
 import { readBoundedInteger } from "./runtime-config.mjs";
 import { createMaintenanceJobs, publicJob } from "./maintenance-jobs.mjs";
+import { createFunctionalFreshness } from "./functional-freshness.mjs";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createMcpServer as createReadMcpServer, invalidateSourcePathCache } from "./node_modules/@tobilu/qmd/dist/mcp/server.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
@@ -43,6 +44,7 @@ const publicJobOutputSchema = z.object({
 
 const healthOutputSchema = {
   storageAdmission: z.unknown(),
+  functionalFreshness: z.unknown(),
   status: z.unknown(),
   indexHealth: z.unknown(),
   state: z.enum(["maintenance", "querying", "idle"]),
@@ -146,8 +148,12 @@ const storageAdmission = createStorageAdmission({
   throttlePath: process.env.QMD_STORAGE_THROTTLE_FILE || null,
   throttleMaxAgeMs: readBoundedInteger("QMD_STORAGE_THROTTLE_MAX_AGE_MS", 600000, 60000, 3600000),
 });
+const functionalFreshness = createFunctionalFreshness();
 const maintenance = createMaintenanceJobs({ maxRetainedJobs, now, markActivity, sanitizeError,
-  admit: storageAdmission.admit, finished: storageAdmission.finished });
+  admit: storageAdmission.admit, finished(job) {
+    try { storageAdmission.finished(job); }
+    finally { functionalFreshness.finished(job); }
+  } });
 const { jobs, startJob } = maintenance;
 let activeQueries = 0;
 let lastActivityAt = null;
@@ -236,18 +242,24 @@ async function startScheduledRefresh() {
 
 async function scheduledRefreshTick() {
   const attemptedAt = now();
+  let attempt;
   try {
     if (maintenance.activeJobId) {
-      lastScheduledRefresh = { attemptedAt, state: "skipped_busy", jobId: maintenance.activeJobId };
+      attempt = { attemptedAt, state: "skipped_busy", jobId: maintenance.activeJobId };
       return;
     }
-    if (activeQueries > 0) { lastScheduledRefresh = { attemptedAt, state: "skipped_querying" }; return; }
+    if (activeQueries > 0) { attempt = { attemptedAt, state: "skipped_querying" }; return; }
     const job = await startScheduledRefresh();
-    lastScheduledRefresh = { attemptedAt, state: "started", jobId: job.id };
+    attempt = { attemptedAt, state: "started", jobId: job.id };
   } catch (error) {
-    lastScheduledRefresh = error instanceof StorageDeferredError
+    attempt = error instanceof StorageDeferredError
       ? { attemptedAt, state: "deferred_storage", ...error.decision }
       : { attemptedAt, state: "failed_to_start", error: sanitizeError(error) };
+  } finally {
+    if (attempt) {
+      functionalFreshness.attemptedRefresh(attempt);
+      if (!lastScheduledRefresh || attemptedAt >= lastScheduledRefresh.attemptedAt) lastScheduledRefresh = attempt;
+    }
   }
 }
 
@@ -274,7 +286,7 @@ function textResult(text, structuredContent, isError = false) {
 }
 
 async function createMcpServer() {
-  const server = await createReadMcpServer(readStore);
+  const server = await createReadMcpServer(readStore, undefined, { includeMetadata: false });
 
   server.registerTool(
     "health",
@@ -290,6 +302,7 @@ async function createMcpServer() {
       const payload = {
         status,
         storageAdmission: storageAdmission.health(),
+        functionalFreshness: functionalFreshness.health({pending: status.needsEmbedding}),
         indexHealth,
         state: runtimeState(),
         activeQueries,
@@ -470,6 +483,7 @@ const httpServer = createServer(async (nodeRequest, nodeResponse) => {
         nextScheduledRefreshAt,
         scheduledEmbedding: embeddingSchedule.health(),
         storageAdmission: storageAdmission.health(),
+        functionalFreshness: functionalFreshness.health({pending: status.needsEmbedding}),
         scheduledRefreshEnabled: refreshIntervalMinutes > 0,
         refreshIntervalMinutes,
       }));

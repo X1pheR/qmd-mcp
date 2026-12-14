@@ -19,7 +19,7 @@ const Native = vm.runInNewContext("class Native {" + between(llmSource, "    asy
 function native(contexts) {
   const value = new Native();
   Object.assign(value, {
-    _ciMode: false, touchActivity() {}, embedModelUri: "test-model",
+    _ciMode: false, withOperationLease: fn => fn(), touchActivity() {}, embedModelUri: "test-model",
     ensureEmbedContexts: async () => contexts, ensureEmbedContext: async () => contexts[0],
     truncateToContextSize: async text => ({ text, truncated: false, limit: 100 }),
   });
@@ -61,7 +61,7 @@ test("T16: abort during truncation prevents the native call", async () => {
 });
 test("T16: tokenization abort returns no partial document chunk list", async () => {
   const controller = new AbortController(); let tokenizations = 0;
-  const chunkFunction = between(storeSource, "export async function chunkDocumentByTokens(", "// =============================================================================\n// Fuzzy matching").replace("export async", "async");
+  const chunkFunction = between(storeSource, "async function chunkDocumentByTokensWithLlm(", "// =============================================================================\n// Fuzzy matching").replace("export async", "async");
   const chunk = vm.runInNewContext(chunkFunction + "; chunkDocumentByTokens", {
     CHUNK_SIZE_TOKENS: 100, CHUNK_OVERLAP_TOKENS: 0, CHUNK_WINDOW_TOKENS: 0,
     getDefaultLlamaCpp: () => ({ tokenize: async () => { tokenizations++; controller.abort(); return [1]; } }),
@@ -72,23 +72,24 @@ test("T16: tokenization abort returns no partial document chunk list", async () 
 });
 test("T24/AE-32: SDK embed forwards scheduler signal and resumeIncomplete options", async () => {
   let received;
-  const body = between(sdkSource, "        embed: async (embedOpts) => {", "        // Index Health").trim().replace(/,$/, "");
-  const embed = vm.runInNewContext("({" + body + "}).embed", { internal: {}, generateEmbeddings: async (_store, options) => { received = options; } });
+  const body = between(sdkSource, "        embed: (embedOpts) => admit(\"embed\", async () => generateEmbeddings(internal, {", "        // Index Health").trim().replace(/,$/, "");
+  const embed = vm.runInNewContext("({" + body + "}).embed", { internal: {}, admit: (_operation, run) => run(), generateEmbeddings: async (_store, options) => { received = options; } });
   const controller = new AbortController(); await embed({ signal: controller.signal, resumeIncomplete: true });
   assert.equal(received.signal, controller.signal);
   assert.equal(received.resumeIncomplete, true);
 });
 function sessionClass() {
-  return vm.runInNewContext(between(llmSource, "class LLMSession {", "// Session manager for the default") + "; LLMSession",
+  return vm.runInNewContext(between(llmSource, "class LLMSession {", "/**\n * Run `fn` with a session") + "; LLMSession",
     { AbortController, AbortSignal, setTimeout, clearTimeout, SessionReleasedError: Error });
 }
 test("T24: LLMSession passes its cancellation signal to both native entry points", async () => {
   const signals = [], Session = sessionClass();
-  const manager = { acquire() {}, release() {}, operationStart() {}, operationEnd() {}, getLlamaCpp: () => ({
+  const lifecycle = { releaseSessionLease() {}, async acquireOperationLease() {}, releaseOperationLease() {} };
+  const llm = {
     embed: async (_text, options) => { signals.push(options.signal); },
     embedBatch: async (_texts, options) => { signals.push(options.signal); },
-  }) };
-  const session = new Session(manager, { maxDuration: 0 });
+  };
+  const session = new Session(llm, lifecycle, { maxDuration: 0 });
   await session.embed("a"); await session.embedBatch(["a"]);
   assert.equal(signals[0], session.signal); assert.equal(signals[1], session.signal); session.release();
 });
@@ -96,7 +97,7 @@ test("T24: external session abort listener is removed when the session releases"
   let added, removed;
   const external = { aborted: false, addEventListener(_type, fn) { added = fn; }, removeEventListener(_type, fn) { removed = fn; } };
   const Session = sessionClass();
-  const session = new Session({ acquire() {}, release() {} }, { maxDuration: 0, signal: external });
+  const session = new Session({}, { releaseSessionLease() {} }, { maxDuration: 0, signal: external });
   session.release(); assert.ok(added); assert.equal(removed, added);
 });
 test("T16: abort after model resolution does not initiate native model loading", async () => {
@@ -112,7 +113,7 @@ test("T16: abort after model resolution does not initiate native model loading",
 test("T16: abort during context creation permits in-flight setup but no next context", async () => {
   const controller = new AbortController(), held = deferred(); let creations = 0;
   const methods = between(llmSource, "    embedContextsCreatePromise = null;", "    async ensureGenerateModel(");
-  const Contexts = vm.runInNewContext("class Contexts {" + methods + "}; Contexts", { LlamaCpp: { EMBED_CONTEXT_SIZE: 100 } });
+  const Contexts = vm.runInNewContext("class Contexts {" + methods + "}; Contexts", { LlamaCpp: { EMBED_CONTEXT_SIZE: 100 }, BASELINE_EMBED_CONTEXT_MB: 150, EMBED_POOL_RERANK_RESERVE_MB: 100 });
   const value = new Contexts();
   Object.assign(value, { embedContexts: [], touchActivity() {},
     ensureEmbedModel: async () => ({ createEmbeddingContext: async () => { creations++; await held.promise; return {}; } }),
@@ -124,7 +125,7 @@ test("T16: abort during context creation permits in-flight setup but no next con
 
 test("T16: tokenizer cancellation rejects the entire preparation without a hard failure", async () => {
   const controller = new AbortController();
-  const chunkFunction = between(storeSource, "export async function chunkDocumentByTokens(", "// =============================================================================\n// Fuzzy matching").replace("export async", "async");
+  const chunkFunction = between(storeSource, "async function chunkDocumentByTokensWithLlm(", "// =============================================================================\n// Fuzzy matching").replace("export async", "async");
   const chunk = vm.runInNewContext(chunkFunction + "; chunkDocumentByTokens", {
     CHUNK_SIZE_TOKENS: 100, CHUNK_OVERLAP_TOKENS: 0, CHUNK_WINDOW_TOKENS: 0,
     getDefaultLlamaCpp: () => ({ tokenize: async () => { controller.abort(); controller.signal.throwIfAborted(); } }),
@@ -137,33 +138,34 @@ function storeFixture({ separate = false, abortPreparation = false, chunkCount =
   const controller = new AbortController(), batchInputs = []; let singleCalls = 0, batchCalls = 0, sessionOptions, clears = 0;
   const docs = separate ? [{ hash: "a", path: "a.md", body: "a", bytes: 1 }, { hash: "b", path: "b.md", body: "b", bytes: 1 }]
     : [{ hash: "a", path: "a.md", body: "a", bytes: 1 }];
-  const db = { prepare(sql) { return {
+  const db = { transaction(fn) { return { immediate: fn }; }, prepare(sql) { return {
     all(hash) { return [...(rows.get(hash) ?? [])].map(seq => ({ seq })); },
     run(hash) { if (sql.startsWith("DELETE FROM content_vectors")) rows.delete(hash); },
   }; } };
-  const Session = sessionClass(), llm = {
+  const llm = {
     embed: async () => { singleCalls++; return { embedding: [1] }; },
     embedBatch: async texts => { batchCalls++; batchInputs.push([...texts]); controller.abort(); return texts.map((_, index) => index === 0 ? { embedding: [1] } : null); },
   };
-  const manager = { acquire() {}, release() {}, operationStart() {}, operationEnd() {}, getLlamaCpp: () => llm };
   const cleanup = between(storeSource, "function removeIncompleteEmbeddings(", "// =============================================================================\n// Query expansion");
   const generateSource = between(storeSource, "export async function generateEmbeddings(", "export function createStore(").replace("export async", "async");
   const generate = vm.runInNewContext(cleanup + generateSource + "; generateEmbeddings", {
     console: quiet, process: { env: {} }, TextEncoder, Float32Array,
     getLlm: () => llm, DEFAULT_EMBED_MODEL: "test", getEmbeddingFingerprint: () => "test",
     resolveEmbedOptions: () => ({ maxDocsPerBatch: 10, maxBatchBytes: 100 }),
-    clearAllEmbeddings: () => { clears++; }, getPendingEmbeddingDocs: () => docs,
+    acquireEmbedLockForDb: () => ({ release() {} }),
+    clearEmbeddingsWithIndexLockHeld: () => { clears++; }, copyVectorsToNewCollections: () => ({ copied: 0 }),
+    deletePartitionRowsOfHash() {}, getPendingEmbeddingDocs: () => docs,
     buildEmbeddingBatches: value => [value], getEmbeddingDocsForBatch: (_db, value) => value,
     extractTitle: () => "test", formatDocForEmbedding: text => text,
-    chunkDocumentByTokens: async () => {
+    chunkDocumentByTokensWithLlm: async () => {
       if (abortPreparation) { controller.abort(); return []; }
       return (separate ? ["x"] : Array.from({ length: chunkCount }, (_, index) => "chunk-" + index)).map((text, pos) => ({ text, pos, tokens: 1 }));
     },
     insertEmbedding: (_db, hash, seq) => { if (!rows.has(hash)) rows.set(hash, new Set()); rows.get(hash).add(seq); },
     withLazyContentVectorMigration: (_db, fn) => fn(),
     withLLMSessionForLlm: async (_llm, fn, options) => {
-      sessionOptions = options; const session = new Session(manager, options);
-      try { return await fn(session); } finally { session.release(); }
+      sessionOptions = options;
+      return fn({ ...llm, signal: options.signal, get isValid() { return !options.signal.aborted; } });
     },
   });
   return { controller, rows, run: options => generate({ db, ensureVecTable() {} }, { signal: controller.signal, ...options }),

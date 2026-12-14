@@ -78,7 +78,9 @@ headers, initialized = post({
 })
 session = headers.get("mcp-session-id")
 assert session
-assert initialized["result"]["serverInfo"]["version"] == "2.5.3"
+with open("package-lock.json", encoding="utf-8") as lockfile:
+    expected_engine_version = json.load(lockfile)["packages"]["node_modules/@tobilu/qmd"]["version"]
+assert initialized["result"]["serverInfo"]["version"] == expected_engine_version
 
 _, listed = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, session)
 tools = {tool["name"]: tool for tool in listed["result"]["tools"]}

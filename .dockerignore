@@ -5,6 +5,7 @@
 !patch-qmd-bind.mjs
 !patch-embedding-deadline.mjs
 !admin-server.mjs
+!functional-freshness.mjs
 !maintenance-jobs.mjs
 !embedding-scheduler.mjs
 !runtime-config.mjs
