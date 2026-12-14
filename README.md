@@ -172,7 +172,7 @@ The container uses these stable paths:
 | `/data/home` | Runtime home directory |
 | `/data/cache` | Model and runtime cache |
 
-Source collections should normally be mounted read-only. `/data` must remain writable because it contains the rebuildable index and model/runtime cache.
+Source collections should normally be mounted read-only. `/data` must remain writable because it contains the rebuildable index and model/runtime cache. The MCP server reads the collection YAML at startup. Restart it after changing that file.
 
 ## Configuration
 
