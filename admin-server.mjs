@@ -10,7 +10,7 @@ import { createMcpServer as createReadMcpServer, invalidateSourcePathCache } fro
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { createStore } from "@tobilu/qmd";
 import { RequestBodyTooLargeError, collectBoundedBody } from "./http-policy.mjs";
-import { loadConfig } from "./node_modules/@tobilu/qmd/dist/collections.js";
+import { CollectionConfigScope } from "./node_modules/@tobilu/qmd/dist/collections.js";
 import { DEFAULT_EMBED_MODEL, getEmbeddingFingerprint } from "./node_modules/@tobilu/qmd/dist/store.js";
 import {
   assertSearchEmbeddingPolicy,
@@ -89,11 +89,13 @@ const defaultEmbedMaxDocsPerBatch = readBoundedInteger("QMD_EMBED_MAX_DOCS_PER_B
 const defaultEmbedMaxBatchMb = readBoundedInteger("QMD_EMBED_MAX_BATCH_MB", 16, 1, 128);
 const embedMaxDurationMs = readBoundedInteger("QMD_EMBED_MAX_DURATION_MS", 3_600_000, 60_000, 7_200_000);
 
-const store = await createStore({ dbPath, configPath });
+// The wrapper consumes an operator-owned, read-only YAML mount. The SDK
+// locks file-backed scopes beside the YAML, so give it a startup snapshot.
+const config = new CollectionConfigScope({ configPath }).load();
+validateEmbeddingPolicy(config);
+const store = await createStore({ dbPath, config });
 
 function embeddingConfig() {
-  const config = loadConfig();
-  validateEmbeddingPolicy(config);
   return config;
 }
 
@@ -286,7 +288,7 @@ function textResult(text, structuredContent, isError = false) {
 }
 
 async function createMcpServer() {
-  const server = await createReadMcpServer(readStore);
+  const server = await createReadMcpServer(readStore, undefined, { includeMetadata: false, sourceConfig: config });
 
   server.registerTool(
     "health",

@@ -33,7 +33,15 @@ docker run -d --name qmd-mcp-ci \
   -v "$PWD/.ci-smoke/config:/config:ro" \
   -v "$PWD/.ci-smoke/vault:/vault:ro" \
   qmd-mcp:ci
-trap 'docker rm -f qmd-mcp-ci >/dev/null 2>&1 || true' EXIT
+cleanup() {
+  local status=$?
+  if (( status != 0 )); then
+    docker inspect --format '{{.State.Status}} exit={{.State.ExitCode}}' qmd-mcp-ci >&2 || true
+    docker logs --tail 80 qmd-mcp-ci >&2 || true
+  fi
+  docker rm -f qmd-mcp-ci >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 python3 - <<'PY'
 import json
@@ -78,7 +86,9 @@ headers, initialized = post({
 })
 session = headers.get("mcp-session-id")
 assert session
-assert initialized["result"]["serverInfo"]["version"] == "2.5.3"
+with open("package-lock.json", encoding="utf-8") as lockfile:
+    expected_engine_version = json.load(lockfile)["packages"]["node_modules/@tobilu/qmd"]["version"]
+assert initialized["result"]["serverInfo"]["version"] == expected_engine_version
 
 _, listed = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, session)
 tools = {tool["name"]: tool for tool in listed["result"]["tools"]}
@@ -168,7 +178,7 @@ results = queried["result"]["structuredContent"]["results"]
 assert results, queried
 match = next(item for item in results if item["source_relative_path"] == "_meta/source_path.md")
 assert match["collection"] == "docs"
-assert match["file"] == "docs/meta/source-path.md"
+assert match["file"] == "docs/_meta/source_path.md"
 
 # Prime the source-path cache above, then add a new source and require a successful
 # update to invalidate that cache immediately rather than waiting for the 60s TTL.
@@ -268,7 +278,7 @@ _, internal_get = post({
     "method": "tools/call",
     "params": {
         "name": "get",
-        "arguments": {"file": "docs/meta/source-path.md", "lineNumbers": False},
+        "arguments": {"file": "docs/_meta/source_path.md", "lineNumbers": False},
     },
 }, session)
 assert internal_get["result"].get("isError") is not True, internal_get
@@ -281,7 +291,7 @@ _, unapproved_exposure = post({
     "params": {
         "name": "get",
         "arguments": {
-            "file": "docs/meta/source-path.md",
+            "file": "docs/_meta/source_path.md",
             "lineNumbers": False,
             "exposeToUser": True,
         },
@@ -297,7 +307,7 @@ _, approved_exposure = post({
     "params": {
         "name": "get",
         "arguments": {
-            "file": "docs/meta/source-path.md",
+            "file": "docs/_meta/source_path.md",
             "lineNumbers": False,
             "exposeToUser": True,
             "confirmUserApprovedExposure": True,
@@ -314,7 +324,7 @@ _, unapproved_multi_exposure = post({
     "params": {
         "name": "multi_get",
         "arguments": {
-            "pattern": "docs/meta/source-path.md",
+            "pattern": "docs/_meta/source_path.md",
             "lineNumbers": False,
             "exposeToUser": True,
         },

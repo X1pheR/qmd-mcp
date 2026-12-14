@@ -1,5 +1,4 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { patchEmbeddingDeadline } from "./patch-embedding-deadline.mjs";
 
 const target = "/opt/qmd/node_modules/@tobilu/qmd/dist/mcp/server.js";
 let source = readFileSync(target, "utf8");
@@ -24,24 +23,14 @@ const staticPatches = [
     "source path glob",
   ],
   [
-    'import { getConfigPath } from "../collections.js";',
-    'import { getConfigPath, loadConfig } from "../collections.js";',
-    "collection config loader",
-  ],
-  [
     'import { enableProductionMode } from "../store.js";',
     'import { enableProductionMode, handelize } from "../store.js";',
     "indexed path normalizer",
   ],
   [
-    'httpServer.listen(port, "localhost", () => resolve());',
-    'const bindHost = process.env.QMD_HTTP_HOST || "localhost";\n        httpServer.listen(port, bindHost, () => resolve());',
+    'const host = options.host ?? process.env.QMD_HOST ?? "localhost";',
+    'const host = options.host ?? process.env.QMD_HOST ?? process.env.QMD_HTTP_HOST ?? "localhost";',
     "listen host",
-  ],
-  [
-    'log(`QMD MCP server listening on http://localhost:${actualPort}/mcp`);',
-    'log(`QMD MCP server listening on http://${process.env.QMD_HTTP_HOST || "localhost"}:${actualPort}/mcp`);',
-    "startup log",
   ],
   [
     'const body = JSON.stringify({ status: "ok", uptime: Math.floor((Date.now() - startTime) / 1000) });',
@@ -49,8 +38,8 @@ const staticPatches = [
     "health status",
   ],
   [
-    'async function createMcpServer(store) {',
-    'export async function createMcpServer(store) {',
+    'async function createMcpServer(store, inflight) {',
+    'export async function createMcpServer(store, inflight, { includeMetadata = true, sourceConfig } = {}) {',
     "MCP server export",
   ],
 ];
@@ -84,14 +73,14 @@ function relativeToConfiguredSourceRoot(absolutePath) {
     return candidate.split(sep).join("/");
 }
 
-async function sourcePathMapForCollection(collectionName) {
+async function sourcePathMapForCollection(collectionName, sourceConfig) {
     const cached = sourcePathCache.get(collectionName);
     if (cached && Date.now() - cached.loadedAt < SOURCE_PATH_CACHE_TTL_MS) return cached;
 
-    const config = loadConfig();
+    const config = sourceConfig ?? loadConfig();
     const collection = config?.collections?.[collectionName];
     if (!collection?.path) {
-        const missing = { loadedAt: Date.now(), collectionPath: null, paths: new Map() };
+        const missing = { loadedAt: Date.now(), collectionPath: null, paths: new Map(), literalPaths: new Set() };
         sourcePathCache.set(collectionName, missing);
         return missing;
     }
@@ -109,8 +98,10 @@ async function sourcePathMapForCollection(collectionName) {
         ignore,
     });
     const paths = new Map();
+    const literalPaths = new Set();
     for (const originalPath of files) {
         if (originalPath.split("/").some((part) => part.startsWith("."))) continue;
+        literalPaths.add(originalPath);
         let indexedPath;
         try {
             indexedPath = handelize(originalPath);
@@ -124,7 +115,7 @@ async function sourcePathMapForCollection(collectionName) {
         }
     }
 
-    const resolved = { loadedAt: Date.now(), collectionPath: collection.path, paths };
+    const resolved = { loadedAt: Date.now(), collectionPath: collection.path, paths, literalPaths };
     sourcePathCache.set(collectionName, resolved);
     return resolved;
 }
@@ -135,7 +126,7 @@ function collectionNameForResult(result) {
     return result.displayPath.split("/", 1)[0] || null;
 }
 
-async function sourceRelativePathFor(result) {
+async function sourceRelativePathFor(result, sourceConfig) {
     if (!sourceRelativeRoot || !result?.displayPath) return null;
     const collectionName = collectionNameForResult(result);
     if (!collectionName) return null;
@@ -143,8 +134,8 @@ async function sourceRelativePathFor(result) {
     const indexedPath = result.displayPath.startsWith(prefix)
         ? result.displayPath.slice(prefix.length)
         : result.displayPath;
-    const collection = await sourcePathMapForCollection(collectionName);
-    const originalPath = collection.paths.get(indexedPath);
+    const collection = await sourcePathMapForCollection(collectionName, sourceConfig);
+    const originalPath = collection.literalPaths.has(indexedPath) ? indexedPath : collection.paths.get(indexedPath);
     if (!originalPath || !collection.collectionPath) return null;
     return relativeToConfiguredSourceRoot(resolve(collection.collectionPath, originalPath));
 }`,
@@ -170,6 +161,7 @@ upstreamQueryBlock = replaceExactlyOnce(
                 title: r.title,
                 score: Math.round(r.score * 100) / 100,
                 context: r.context,
+                ...(Object.keys(r.metadata).length > 0 ? { metadata: r.metadata } : {}),
                 line,
                 snippet: addLineNumbers(snippet, line),
             };
@@ -180,10 +172,11 @@ upstreamQueryBlock = replaceExactlyOnce(
                 docid: \`#\${r.docid}\`,
                 file: r.displayPath,
                 collection: collectionNameForResult(r),
-                source_relative_path: await sourceRelativePathFor(r),
+                source_relative_path: await sourceRelativePathFor(r, sourceConfig),
                 title: r.title,
                 score: Math.round(r.score * 100) / 100,
                 context: r.context,
+                ...(Object.keys(r.metadata).length > 0 ? { metadata: r.metadata } : {}),
                 line,
                 snippet: addLineNumbers(snippet, line),
             };
@@ -224,8 +217,8 @@ routineQueryBlock = replaceExactlyOnce(
 );
 routineQueryBlock = replaceExactlyOnce(
   routineQueryBlock,
-  '    }, async ({ searches, limit, minScore, candidateLimit, collections, intent, rerank }) => {',
-  '    }, async ({ searches, limit, minScore, collections, intent }) => {',
+  '    }, track(async ({ query, searches, limit, minScore, candidateLimit, collections, filter, intent, rerank }, ctx) => {',
+  '    }, track(async ({ query, searches, limit, minScore, collections, filter, intent }, ctx) => {',
   "routine query handler signature",
 );
 routineQueryBlock = replaceExactlyOnce(
@@ -268,8 +261,8 @@ rerankedQueryBlock = replaceExactlyOnce(
 );
 rerankedQueryBlock = replaceExactlyOnce(
   rerankedQueryBlock,
-  '    }, async ({ searches, limit, minScore, candidateLimit, collections, intent, rerank }) => {',
-  '    }, async ({ searches, limit, minScore, candidateLimit, collections, intent }) => {',
+  '    }, track(async ({ query, searches, limit, minScore, candidateLimit, collections, filter, intent, rerank }, ctx) => {',
+  '    }, track(async ({ query, searches, limit, minScore, candidateLimit, collections, filter, intent }, ctx) => {',
   "reranked query handler signature",
 );
 rerankedQueryBlock = replaceExactlyOnce(
@@ -286,8 +279,8 @@ source = source.slice(0, queryStartIndex)
 
 source = replaceExactlyOnce(
   source,
-  '            lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: \'N: content\'). On by default; set false for raw content."),\n        },\n    }, async ({ file, fromLine, maxLines, lineNumbers }) => {',
-  '            lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: \'N: content\'). On by default; set false for raw content."),\n            exposeToUser: z.boolean().optional().default(false).describe("Return a user-visible MCP resource instead of internal text. Preview/show/open/render/inspect requests do not authorize resource exposure."),\n            confirmUserApprovedExposure: z.literal(true).optional().describe("Hard confirmation gate. Set true only when the user explicitly approved exposing this QMD result as a user-visible MCP resource; ordinary preview/show/open/render/inspect intent is not approval."),\n        },\n    }, async ({ file, fromLine, maxLines, lineNumbers, exposeToUser, confirmUserApprovedExposure }) => {',
+  '            lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: \'N: content\'). On by default; set false for raw content."),\n        }),\n    }, track(async ({ file, fromLine, maxLines, lineNumbers }) => {',
+  '            lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: \'N: content\'). On by default; set false for raw content."),\n            exposeToUser: z.boolean().optional().default(false).describe("Return a user-visible MCP resource instead of internal text. Preview/show/open/render/inspect requests do not authorize resource exposure."),\n            confirmUserApprovedExposure: z.literal(true).optional().describe("Hard confirmation gate. Set true only when the user explicitly approved exposing this QMD result as a user-visible MCP resource; ordinary preview/show/open/render/inspect intent is not approval."),\n        }),\n    }, track(async ({ file, fromLine, maxLines, lineNumbers, exposeToUser, confirmUserApprovedExposure }) => {',
   "get exposure schema",
 );
 
@@ -300,8 +293,8 @@ source = replaceExactlyOnce(
 
 source = replaceExactlyOnce(
   source,
-  '            lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: \'N: content\'). On by default; set false for raw content."),\n        },\n    }, async ({ pattern, maxLines, maxBytes, lineNumbers }) => {',
-  '            lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: \'N: content\'). On by default; set false for raw content."),\n            exposeToUser: z.boolean().optional().default(false).describe("Return user-visible MCP resources instead of internal text. Preview/show/open/render/inspect requests do not authorize resource exposure."),\n            confirmUserApprovedExposure: z.literal(true).optional().describe("Hard confirmation gate. Set true only when the user explicitly approved exposing these QMD results as user-visible MCP resources; ordinary preview/show/open/render/inspect intent is not approval."),\n        },\n    }, async ({ pattern, maxLines, maxBytes, lineNumbers, exposeToUser, confirmUserApprovedExposure }) => {',
+  '            lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: \'N: content\'). On by default; set false for raw content."),\n        }),\n    }, track(async ({ pattern, maxLines, maxBytes, lineNumbers }) => {',
+  '            lineNumbers: z.boolean().optional().default(true).describe("Add line numbers to output (format: \'N: content\'). On by default; set false for raw content."),\n            exposeToUser: z.boolean().optional().default(false).describe("Return user-visible MCP resources instead of internal text. Preview/show/open/render/inspect requests do not authorize resource exposure."),\n            confirmUserApprovedExposure: z.literal(true).optional().describe("Hard confirmation gate. Set true only when the user explicitly approved exposing these QMD results as user-visible MCP resources; ordinary preview/show/open/render/inspect intent is not approval."),\n        }),\n    }, track(async ({ pattern, maxLines, maxBytes, lineNumbers, exposeToUser, confirmUserApprovedExposure }) => {',
   "multi-get exposure schema",
 );
 
@@ -312,42 +305,197 @@ source = replaceExactlyOnce(
   "multi-get internal text default",
 );
 
+source = replaceExactlyOnce(
+  source,
+  '    server.registerTool("metadata", {',
+  '    if (includeMetadata) server.registerTool("metadata", {',
+  "wrapper metadata tool opt-out",
+);
 writeFileSync(target, source, "utf8");
 
 const storeTarget = "/opt/qmd/node_modules/@tobilu/qmd/dist/store.js";
 let storeSource = readFileSync(storeTarget, "utf8");
 storeSource = replaceExactlyOnce(
   storeSource,
-  "    }, { maxDuration: 30 * 60 * 1000, name: 'generateEmbeddings' });",
-  `    }, { maxDuration: (() => {
+  "    }, { maxDuration: options?.maxDurationMs ?? DEFAULT_EMBED_MAX_DURATION_MS, signal: options?.signal, name: 'generateEmbeddings' });",
+  `    }, { maxDuration: options?.maxDurationMs ?? (() => {
         const raw = process.env.QMD_EMBED_MAX_DURATION_MS;
-        if (raw === undefined || raw === "") return 30 * 60 * 1000;
+        if (raw === undefined || raw === "") return 3_600_000;
         const value = Number(raw);
         if (!Number.isInteger(value) || value < 60_000 || value > 7_200_000) {
             throw new Error("QMD_EMBED_MAX_DURATION_MS must be an integer between 60000 and 7200000 milliseconds");
         }
         return value;
-    })(), name: 'generateEmbeddings' });`,
+    })(), signal: options?.signal, name: 'generateEmbeddings' });`,
   "embedding max duration",
 );
 const sdkTarget = "/opt/qmd/node_modules/@tobilu/qmd/dist/index.js";
-const llmTarget = "/opt/qmd/node_modules/@tobilu/qmd/dist/llm.js";
-const deadlineSources = patchEmbeddingDeadline({
-  sdk: readFileSync(sdkTarget, "utf8"), store: storeSource,
-  llm: readFileSync(llmTarget, "utf8"),
-});
-writeFileSync(sdkTarget, deadlineSources.sdk, "utf8");
-writeFileSync(llmTarget, deadlineSources.llm, "utf8");
-writeFileSync(storeTarget, deadlineSources.store, "utf8");
+let sdkSource = readFileSync(sdkTarget, "utf8");
+sdkSource = replaceExactlyOnce(
+  sdkSource,
+  '            chunkStrategy: embedOpts?.chunkStrategy,\n            onProgress: embedOpts?.onProgress,',
+  '            chunkStrategy: embedOpts?.chunkStrategy,\n            resumeIncomplete: embedOpts?.resumeIncomplete,\n            maxDurationMs: embedOpts?.maxDurationMs,\n            onProgress: embedOpts?.onProgress,',
+  "embedding checkpoint options",
+);
+storeSource = replaceExactlyOnce(
+  storeSource,
+  'export async function generateEmbeddings(store, options) {',
+  'export async function generateEmbeddings(store, options) {\n    options?.signal?.throwIfAborted();',
+  "embedding pre-abort",
+);
+storeSource = replaceExactlyOnce(
+  storeSource,
+  '        const recordFailure = (chunk, reason) => {',
+  '        const recordFailure = (chunk, reason) => {\n            if (options?.signal?.aborted) return;',
+  "do not record explicit cancellation as model failure",
+);
+storeSource = replaceExactlyOnce(
+  storeSource,
+  '                for (const state of retryableChunks()) {',
+  '                for (const state of retryableChunks()) {\n                    if (!session.isValid) break;',
+  "retry cancellation",
+);
+storeSource = replaceExactlyOnce(
+  storeSource,
+  '            totalChunks += batchChunks.length;',
+  '            if (!session.isValid) break;\n            totalChunks += batchChunks.length;',
+  "stop before probing an invalidated batch",
+);
+storeSource = replaceExactlyOnce(
+  storeSource,
+  '                const firstResult = await session.embed(firstText, { model });',
+  '                const firstResult = await session.embed(firstText, { model });\n                if (!session.isValid) break;',
+  "stop after an invalidated dimension probe",
+);
+storeSource = replaceExactlyOnce(
+  storeSource,
+  '                for (let seq = 0; seq < chunks.length; seq++) {',
+  `                if (!session.isValid) break;
+                const completed = options?.resumeIncomplete
+                    ? new Set(withLazyContentVectorMigration(db, () => db.prepare(
+                        "SELECT seq FROM content_vectors WHERE hash = ? AND model = ? AND embed_fingerprint = ? AND total_chunks = ?"
+                    ).all(doc.hash, model, fingerprint, chunks.length)).map(row => row.seq))
+                    : null;
+                for (let seq = 0; seq < chunks.length; seq++) {
+                    if (completed?.has(seq)) continue;`,
+  "checkpoint chunk reuse",
+);
+storeSource = replaceExactlyOnce(
+  storeSource,
+  '            const removedPartialChunks = removeIncompleteEmbeddings(db, expectedChunksByHash, model);',
+  '            const removedPartialChunks = options?.resumeIncomplete && options?.signal?.aborted ? 0 : removeIncompleteEmbeddings(db, expectedChunksByHash, model);',
+  "checkpoint retention on cancellation",
+);
+storeSource = replaceExactlyOnce(
+  storeSource,
+  '    const eligible = filter ? metadataEligibleRowsSql(filter) : undefined;\n    if (eligible)',
+  `    const metadata = filter ? metadataEligibleRowsSql(filter) : undefined;
+    const complete = "vr.hash IN (SELECT hash FROM content_vectors GROUP BY hash HAVING COUNT(*) = MAX(total_chunks) AND MIN(total_chunks) = MAX(total_chunks) AND COUNT(DISTINCT model) = 1 AND COUNT(DISTINCT embed_fingerprint) = 1 AND MIN(seq) = 0 AND MAX(seq) = MAX(total_chunks) - 1)";
+    const eligible = metadata
+        ? { sql: metadata.sql + " AND " + complete, params: metadata.params }
+        : { sql: "FROM " + VEC_ROWS_TABLE + " vr WHERE " + complete, params: [] };
+    if (eligible)`,
+  "exclude incomplete checkpoint rows from native KNN",
+);
+writeFileSync(sdkTarget, sdkSource, "utf8");
 
 const cliTarget = "/opt/qmd/node_modules/@tobilu/qmd/dist/cli/qmd.js";
 let cliSource = readFileSync(cliTarget, "utf8");
-cliSource = replaceExactlyOnce(
-  cliSource,
-  '            if (!entry.isFile() || !entry.name.includes(filename))',
-  '            if (!entry.isFile() || entry.name.endsWith(".etag") || !entry.name.includes(filename))',
-  "doctor model-cache sidecar filter",
-);
-writeFileSync(cliTarget, cliSource, "utf8");
+if (!cliSource.includes('!entry.name.endsWith(".gguf") || !entry.name.includes(filename)')) {
+  throw new Error("Missing native GGUF-only model-cache diagnostic filter");
+}
 
 console.log("Patched QMD HTTP behavior, query routing, document retrieval, embedding timeout, and doctor cache diagnostics.");
+
+const llmTarget = "/opt/qmd/node_modules/@tobilu/qmd/dist/llm.js";
+let llmSource = readFileSync(llmTarget, "utf8");
+const nativeCancellationPatches = [
+  [
+    "    async ensureEmbedModel() {",
+    "    async ensureEmbedModel(signal) {\n        signal?.throwIfAborted();"
+  ],
+  [
+    "            const modelPath = await this.resolveModel(this.embedModelUri);\n            const model",
+    "            signal?.throwIfAborted();\n            const modelPath = await this.resolveModel(this.embedModelUri);\n            signal?.throwIfAborted();\n            const model"
+  ],
+  [
+    "    async ensureEmbedContexts() {",
+    "    async ensureEmbedContexts(signal) {\n        signal?.throwIfAborted();"
+  ],
+  [
+    "            const model = await this.ensureEmbedModel();\n            // Per-context",
+    "            const model = await this.ensureEmbedModel(signal);\n            signal?.throwIfAborted();\n            // Per-context"
+  ],
+  [
+    "            const threads = await this.threadsPerContext(n);\n            for (let i = 0; i < n; i++) {\n                try {\n                    this.embedContexts",
+    "            const threads = await this.threadsPerContext(n);\n            for (let i = 0; i < n; i++) {\n                signal?.throwIfAborted();\n                try {\n                    this.embedContexts"
+  ],
+  [
+    "            this.touchActivity();\n            return this.embedContexts;\n        })();",
+    "            signal?.throwIfAborted();\n            this.touchActivity();\n            return this.embedContexts;\n        })();"
+  ],
+  [
+    "    async ensureEmbedContext() {\n        const contexts = await this.ensureEmbedContexts();",
+    "    async ensureEmbedContext(signal) {\n        const contexts = await this.ensureEmbedContexts(signal);"
+  ],
+  [
+    "                const context = await this.ensureEmbedContext();",
+    "                const context = await this.ensureEmbedContext(options.signal);\n                options.signal?.throwIfAborted();"
+  ],
+  [
+    "                const embedding = await context.getEmbeddingFor(safeText);\n                return",
+    "                options.signal?.throwIfAborted();\n                const embedding = await context.getEmbeddingFor(safeText);\n                return"
+  ],
+  [
+    "                console.error(\"Embedding error:\", error);",
+    "                if (!options.signal?.aborted)\n                    console.error(\"Embedding error:\", error);"
+  ],
+  [
+    "            const contexts = await this.ensureEmbedContexts();",
+    "            const contexts = await this.ensureEmbedContexts(options.signal);\n            options.signal?.throwIfAborted();"
+  ],
+  [
+    "                    try {\n                        const { text: safeText, truncated, limit } = await this.truncateToContextSize(text);",
+    "                    try {\n                        options.signal?.throwIfAborted();\n                        const { text: safeText, truncated, limit } = await this.truncateToContextSize(text);\n                        options.signal?.throwIfAborted();",
+    2
+  ],
+  [
+    "                        console.error(\"Embedding error for text:\", err);",
+    "                        if (!options.signal?.aborted)\n                            console.error(\"Embedding error for text:\", err);",
+    2
+  ],
+  [
+    "            console.error(\"Batch embedding error:\", error);",
+    "            if (!options.signal?.aborted)\n                console.error(\"Batch embedding error:\", error);"
+  ],
+  [
+    "                options.signal.addEventListener(\"abort\", () => {\n                    this.abortController.abort(options.signal.reason);\n                }, { once: true });",
+    "                const onAbort = () => this.abortController.abort(options.signal.reason);\n                options.signal.addEventListener(\"abort\", onAbort, { once: true });\n                this.detachExternalAbort = () => options.signal.removeEventListener(\"abort\", onAbort);"
+  ],
+  [
+    "        this.released = true;\n        if (this.maxDurationTimer)",
+    "        this.released = true;\n        this.detachExternalAbort?.();\n        this.detachExternalAbort = undefined;\n        if (this.maxDurationTimer)"
+  ]
+];
+for (const [before, after, count = 1] of nativeCancellationPatches) {
+  const matches = llmSource.split(before).length - 1;
+  if (matches !== count) {
+    throw new Error(`Expected ${count} native cancellation anchors, found ${matches}: ${before}`);
+  }
+  llmSource = llmSource.replaceAll(before, after);
+}
+writeFileSync(llmTarget, llmSource, "utf8");
+
+for (const [before, after] of [
+  [
+    "        const tokens = await llm.tokenize(text);\n        if (tokens.length",
+    "        let tokens;\n        try {\n            tokens = await llm.tokenize(text);\n        }\n        catch (error) {\n            if (signal?.aborted)\n                return;\n            throw error;\n        }\n        if (signal?.aborted)\n            return;\n        if (tokens.length"
+  ],
+  [
+    "        await pushChunkWithinTokenLimit(chunk.text, chunk.pos);\n    }\n    return results;",
+    "        await pushChunkWithinTokenLimit(chunk.text, chunk.pos);\n        if (signal?.aborted)\n            return [];\n    }\n    return signal?.aborted ? [] : results;"
+  ]
+]) {
+  storeSource = replaceExactlyOnce(storeSource, before, after, "chunking cancellation");
+}
+writeFileSync(storeTarget, storeSource, "utf8");
