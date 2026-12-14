@@ -33,7 +33,15 @@ docker run -d --name qmd-mcp-ci \
   -v "$PWD/.ci-smoke/config:/config:ro" \
   -v "$PWD/.ci-smoke/vault:/vault:ro" \
   qmd-mcp:ci
-trap 'docker rm -f qmd-mcp-ci >/dev/null 2>&1 || true' EXIT
+cleanup() {
+  local status=$?
+  if (( status != 0 )); then
+    docker inspect --format '{{.State.Status}} exit={{.State.ExitCode}}' qmd-mcp-ci >&2 || true
+    docker logs --tail 80 qmd-mcp-ci >&2 || true
+  fi
+  docker rm -f qmd-mcp-ci >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 
 python3 - <<'PY'
 import json
