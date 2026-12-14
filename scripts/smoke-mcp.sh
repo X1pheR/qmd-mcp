@@ -178,7 +178,7 @@ results = queried["result"]["structuredContent"]["results"]
 assert results, queried
 match = next(item for item in results if item["source_relative_path"] == "_meta/source_path.md")
 assert match["collection"] == "docs"
-assert match["file"] == "docs/meta/source-path.md"
+assert match["file"] == "docs/_meta/source_path.md"
 
 # Prime the source-path cache above, then add a new source and require a successful
 # update to invalidate that cache immediately rather than waiting for the 60s TTL.
@@ -278,7 +278,7 @@ _, internal_get = post({
     "method": "tools/call",
     "params": {
         "name": "get",
-        "arguments": {"file": "docs/meta/source-path.md", "lineNumbers": False},
+        "arguments": {"file": "docs/_meta/source_path.md", "lineNumbers": False},
     },
 }, session)
 assert internal_get["result"].get("isError") is not True, internal_get
@@ -291,7 +291,7 @@ _, unapproved_exposure = post({
     "params": {
         "name": "get",
         "arguments": {
-            "file": "docs/meta/source-path.md",
+            "file": "docs/_meta/source_path.md",
             "lineNumbers": False,
             "exposeToUser": True,
         },
@@ -307,7 +307,7 @@ _, approved_exposure = post({
     "params": {
         "name": "get",
         "arguments": {
-            "file": "docs/meta/source-path.md",
+            "file": "docs/_meta/source_path.md",
             "lineNumbers": False,
             "exposeToUser": True,
             "confirmUserApprovedExposure": True,
@@ -324,7 +324,7 @@ _, unapproved_multi_exposure = post({
     "params": {
         "name": "multi_get",
         "arguments": {
-            "pattern": "docs/meta/source-path.md",
+            "pattern": "docs/_meta/source_path.md",
             "lineNumbers": False,
             "exposeToUser": True,
         },

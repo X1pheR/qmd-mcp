@@ -288,7 +288,7 @@ function textResult(text, structuredContent, isError = false) {
 }
 
 async function createMcpServer() {
-  const server = await createReadMcpServer(readStore, undefined, { includeMetadata: false });
+  const server = await createReadMcpServer(readStore, undefined, { includeMetadata: false, sourceConfig: config });
 
   server.registerTool(
     "health",

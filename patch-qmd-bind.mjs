@@ -39,7 +39,7 @@ const staticPatches = [
   ],
   [
     'async function createMcpServer(store, inflight) {',
-    'export async function createMcpServer(store, inflight, { includeMetadata = true } = {}) {',
+    'export async function createMcpServer(store, inflight, { includeMetadata = true, sourceConfig } = {}) {',
     "MCP server export",
   ],
 ];
@@ -73,14 +73,14 @@ function relativeToConfiguredSourceRoot(absolutePath) {
     return candidate.split(sep).join("/");
 }
 
-async function sourcePathMapForCollection(collectionName) {
+async function sourcePathMapForCollection(collectionName, sourceConfig) {
     const cached = sourcePathCache.get(collectionName);
     if (cached && Date.now() - cached.loadedAt < SOURCE_PATH_CACHE_TTL_MS) return cached;
 
-    const config = loadConfig();
+    const config = sourceConfig ?? loadConfig();
     const collection = config?.collections?.[collectionName];
     if (!collection?.path) {
-        const missing = { loadedAt: Date.now(), collectionPath: null, paths: new Map() };
+        const missing = { loadedAt: Date.now(), collectionPath: null, paths: new Map(), literalPaths: new Set() };
         sourcePathCache.set(collectionName, missing);
         return missing;
     }
@@ -98,8 +98,10 @@ async function sourcePathMapForCollection(collectionName) {
         ignore,
     });
     const paths = new Map();
+    const literalPaths = new Set();
     for (const originalPath of files) {
         if (originalPath.split("/").some((part) => part.startsWith("."))) continue;
+        literalPaths.add(originalPath);
         let indexedPath;
         try {
             indexedPath = handelize(originalPath);
@@ -113,7 +115,7 @@ async function sourcePathMapForCollection(collectionName) {
         }
     }
 
-    const resolved = { loadedAt: Date.now(), collectionPath: collection.path, paths };
+    const resolved = { loadedAt: Date.now(), collectionPath: collection.path, paths, literalPaths };
     sourcePathCache.set(collectionName, resolved);
     return resolved;
 }
@@ -124,7 +126,7 @@ function collectionNameForResult(result) {
     return result.displayPath.split("/", 1)[0] || null;
 }
 
-async function sourceRelativePathFor(result) {
+async function sourceRelativePathFor(result, sourceConfig) {
     if (!sourceRelativeRoot || !result?.displayPath) return null;
     const collectionName = collectionNameForResult(result);
     if (!collectionName) return null;
@@ -132,8 +134,8 @@ async function sourceRelativePathFor(result) {
     const indexedPath = result.displayPath.startsWith(prefix)
         ? result.displayPath.slice(prefix.length)
         : result.displayPath;
-    const collection = await sourcePathMapForCollection(collectionName);
-    const originalPath = collection.paths.get(indexedPath);
+    const collection = await sourcePathMapForCollection(collectionName, sourceConfig);
+    const originalPath = collection.literalPaths.has(indexedPath) ? indexedPath : collection.paths.get(indexedPath);
     if (!originalPath || !collection.collectionPath) return null;
     return relativeToConfiguredSourceRoot(resolve(collection.collectionPath, originalPath));
 }`,
@@ -170,7 +172,7 @@ upstreamQueryBlock = replaceExactlyOnce(
                 docid: \`#\${r.docid}\`,
                 file: r.displayPath,
                 collection: collectionNameForResult(r),
-                source_relative_path: await sourceRelativePathFor(r),
+                source_relative_path: await sourceRelativePathFor(r, sourceConfig),
                 title: r.title,
                 score: Math.round(r.score * 100) / 100,
                 context: r.context,
