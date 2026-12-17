@@ -2,6 +2,8 @@
 
 ## [0.3.3]
 
+- Update transitive semver to 7.8.6 to resolve GHSA-rfgr-cjwv-66j6.
+
 - Upgrade the pinned QMD engine to 2.9.0, adapting the existing MCP integration and embedding checkpoint/cancellation behavior to the native implementation.
 - Read collection configuration at startup without locking its read-only mount; resolve exact literal indexed paths first, with collision-aware legacy matching.
 - Preserve the existing read-only source boundary, scheduling, and explicit resource exposure gate. Build native dependencies on both supported architectures.
