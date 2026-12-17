@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.3]
+
+- Upgrade the pinned QMD engine to 2.9.0, adapting the existing MCP integration and embedding checkpoint/cancellation behavior to the native implementation.
+- Read collection configuration at startup without locking its read-only mount; resolve exact literal indexed paths first, with collision-aware legacy matching.
+- Preserve the existing read-only source boundary, scheduling, and explicit resource exposure gate. Build native dependencies on both supported architectures.
+
 ## [0.3.2]
 
 - Retain bounded scheduled refresh attempt and storage-deferral counters, including the latest skipped/deferred attempt after subsequent recovery.

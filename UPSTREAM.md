@@ -5,9 +5,9 @@ QMD MCP is a maintained integration layer around the upstream `@tobilu/qmd` pack
 ## Current upstream baseline
 
 - Package: `@tobilu/qmd`
-- Version: `2.5.3`
+- Version: `2.9.0`
 - Upstream project: `tobi/qmd`
-- Upstream release: `v2.5.3`
+- Upstream release: `v2.9.0`
 
 The exact npm dependency graph is locked in `package-lock.json`.
 
@@ -28,7 +28,7 @@ The current patch set provides:
 9. filtering of model-cache `.etag` sidecars from doctor diagnostics;
 10. optional embedding AbortSignal forwarding and cooperative guards around setup, preparation, retries and sequential/parallel native calls.
 
-`admin-server.mjs` wires the HTTP/session layer, shared `maintenance-jobs.mjs` lifecycle, update-only refresh and opt-in `embedding-scheduler.mjs`. The scheduler enforces one shared cooperative deadline through the pinned SDK and native loops; already-started evaluations are awaited and incomplete vectors remain eligible. `patch-embedding-deadline.mjs` owns these exact-match upstream deltas. Behavioral tests execute the patched upstream functions with fake native contexts; they do not measure real model latency or memory.
+`admin-server.mjs` wires the HTTP/session layer, shared `maintenance-jobs.mjs` lifecycle, update-only refresh and opt-in `embedding-scheduler.mjs`. The scheduler enforces one shared cooperative deadline through the pinned SDK and native loops; already-started evaluations are awaited and incomplete vectors remain eligible. For QMD 2.9, `patch-qmd-bind.mjs` owns the retained exact-match checkpoint and cancellation deltas on top of the native embedding implementation. Behavioral tests execute the patched upstream functions with fake native contexts; they do not measure real model latency or memory.
 
 ## Update process
 
@@ -49,14 +49,14 @@ Generic fixes that belong in QMD itself should be proposed upstream when practic
 
 ## Machine-readable maintained patch register
 
-This register describes the current downstream source locked to @tobilu/qmd 2.5.3, not an unaccepted 2.8.3 source upgrade. The mapped local commits are in current main; official upstream issue/PR states were checked on 2026-12-12. The separate product-owned verification and exact official artifact adoption gates still apply.
+This register describes the current downstream source locked to @tobilu/qmd 2.9.0. The previously accepted 2.5.3 release remains historical. The mapped local commits are in current main; official upstream issue/PR states were checked on 2026-12-12. The separate product-owned verification and exact official artifact adoption gates still apply.
 
 <!-- SDLC-UPSTREAM-REGISTER:1 -->
 ```json
 {
   "schema_version": 1,
   "upstream": "tobi/qmd",
-  "baseline": "v2.5.3 (locked @tobilu/qmd package)",
+  "baseline": "v2.9.0 (locked @tobilu/qmd package)",
   "patches": [
     {
       "id": "QM-P02",
@@ -199,3 +199,7 @@ This register describes the current downstream source locked to @tobilu/qmd 2.5.
 ### 2026-12-12 retained-source revalidation
 
 All eight linked upstream issues remain open; their linked PRs are open drafts on upstream main with the exact heads above. All registered local commits are ancestors of the accepted v0.3.2 source; the package remains locked to 2.5.3. This is lifecycle and retained-source revalidation, not acceptance of current upstream PR code or a newer engine release. The separate QMD upgrade and upstream convergence work remains open; do not merge the earlier mixed register/2.8.3 candidate. Wrapper-only 0.3.2 attempt diagnostics do not modify an upstream package patch or dependency graph. Retain the temporary distribution while the current upstream patch dependencies are unresolved.
+
+### 2026-12-17 QMD 2.9 compatibility
+
+The merged #70 source (85bb810f) ports the retained integration to QMD 2.9.0. All eight linked PRs were reobserved open and draft on Dec 17 at unchanged registered heads. Prior issue-state checks remain dated Dec 12; no new maintainer acceptance is claimed. Exact hosted AMD64 acceptance passed 78 tests and MCP/index/query smoke tests. Native ARM64 artifact and production index compatibility remain release/rollout gates. The temporary distribution remains necessary; no upstream patch is claimed merged or retired.
